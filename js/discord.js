@@ -1,7 +1,7 @@
 const API="https://discord.com/api/v10";
 export class Discord{
 constructor(token,notify=()=>{},options={}){this.token=token;this.notify=notify;this.options=options;this.ws=null;this.heartbeat=null;this.sequence=null;this.ready=false;this.guilds=[];this.user=null;this.intentionalClose=false}
-async request(path,options={}){const r=await fetch(API+path,{...options,headers:{Authorization:"Bot "+this.token,...(options.body?{"Content-Type":"application/json"}:{}),...options.headers}});const body=r.status===204?null:await r.json().catch(()=>null);if(!r.ok)throw Error("Discord API "+r.status+": "+(body?.message||r.statusText));return body}
+async request(path,options={}){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);let r;try{r=await fetch(API+path,{...options,signal:controller.signal,headers:{Authorization:"Bot "+this.token,...(options.body?{"Content-Type":"application/json"}:{}),...options.headers}})}catch(e){if(e.name==="AbortError")throw Error("Discord API request timed out after 15 seconds: "+path);if(e instanceof TypeError)throw Error("Browser could not reach Discord API (possible CORS or network block): "+e.message);throw e}finally{clearTimeout(timer)}const body=r.status===204?null:await r.json().catch(()=>null);if(!r.ok)throw Error("Discord API "+r.status+": "+(body?.message||r.statusText)+" ["+path+"]");return body}
 async validate(){this.user=await this.request("/users/@me");return this.user}
 guildInfo(id){return this.request("/guilds/"+encodeURIComponent(id))}
 guildChannels(id){return this.request("/guilds/"+encodeURIComponent(id)+"/channels")}

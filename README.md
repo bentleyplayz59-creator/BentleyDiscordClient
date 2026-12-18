@@ -21,7 +21,7 @@ If the master password is lost, encrypted tokens cannot be recovered. Clearing s
 ## Discord limitations
 Access depends on each bot's server membership, permissions, Gateway intents, and Discord API support. To load a complete server member list, enable Server Members Intent in the Discord Developer Portal and in this client's Preferences. Message Content Intent is optional and must also be enabled in both places if message text is needed. Message Content Intent may need to be enabled in the Discord Developer Portal. Bot accounts are separate from ordinary user accounts and cannot access features reserved for user accounts.
 
-Bots do not have a general-purpose DM inbox. Select a server member in the member list to open a DM; the client stores opened conversations locally. Full member lookup requires Discord's privileged Server Members intent. Features not exposed to bots by Discord cannot be provided here.
+Bots do not have a general-purpose DM inbox. Select a server member in the member list to open a DM; the client stores opened conversations locally. Full member lookup is enabled by default in the client and requires Discord's privileged Server Members intent to be enabled in the Developer Portal. Features not exposed to bots by Discord cannot be provided here.
 
 ## Deploy
 In repository Settings → Pages, choose GitHub Actions as the deployment source. The workflow publishes the repository root. GitHub Pages is static hosting; no secrets or bot tokens belong in the repository or workflow.

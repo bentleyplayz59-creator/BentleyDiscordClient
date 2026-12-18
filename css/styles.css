@@ -9,3 +9,5 @@ body.compact .messages{gap:8px;padding-top:12px;padding-bottom:12px}body.compact
 @media(max-width:700px){.small-brand{width:32px;height:32px;min-width:32px;min-height:32px;font-size:15px}.rail{gap:9px;padding-top:9px}.bot-rail button,.rail-add{width:36px;height:36px;min-width:36px;min-height:36px}.section-label{font-size:9px;padding-left:9px;padding-right:9px}}
 
 .member-search{margin:5px 10px 8px;width:calc(100% - 20px);min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);font:inherit;font-size:12px}.member-search:focus{outline:1px solid var(--accent)}#member-list{max-height:32vh;overflow:auto}#member-list .nav-item{width:100%;text-align:left}
+
+#channel-list .nav-item{width:100%;text-align:left}#channel-list:empty::after{content:"No channels loaded";display:block;padding:10px;color:var(--muted);font-size:12px}
