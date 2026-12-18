@@ -3,6 +3,7 @@ export class Discord{
 constructor(token,notify=()=>{},options={}){this.token=token;this.notify=notify;this.options=options;this.ws=null;this.heartbeat=null;this.sequence=null;this.ready=false;this.guilds=[];this.user=null;this.intentionalClose=false}
 async request(path,options={}){const r=await fetch(API+path,{...options,headers:{Authorization:"Bot "+this.token,...(options.body?{"Content-Type":"application/json"}:{}),...options.headers}});const body=r.status===204?null:await r.json().catch(()=>null);if(!r.ok)throw Error("Discord API "+r.status+": "+(body?.message||r.statusText));return body}
 async validate(){this.user=await this.request("/users/@me");return this.user}
+guildInfo(id){return this.request("/guilds/"+encodeURIComponent(id))}
 guildChannels(id){return this.request("/guilds/"+encodeURIComponent(id)+"/channels")}
 async guildMembers(id){const members=[];let after="0";for(;;){const page=await this.request("/guilds/"+encodeURIComponent(id)+"/members?limit=1000&after="+after).catch(e=>{if(String(e.message).includes("403"))throw Error("Discord denied the member list. Enable Server Members Intent in the Discord Developer Portal, then enable it in this client's Preferences.");throw e});members.push(...page);if(page.length<1000)break;after=page[page.length-1].user.id;if(!after)break}return members}
 messages(id){return this.request("/channels/"+encodeURIComponent(id)+"/messages?limit=50")}
