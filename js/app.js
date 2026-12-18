@@ -1,5 +1,5 @@
-import {Vault} from "./vault.js?v=20261218-3";
-import {Discord,avatar,time} from "./discord.js?v=20261218-3";
+import {Vault} from "./vault.js?v=20261218-4";
+import {Discord,avatar,time} from "./discord.js?v=20261218-4";
 const $=s=>document.querySelector(s),vault=new Vault();
 let bots=[],activeId=null,client=null,channel=null,guild=null,cache=new Map(),queuedEmbeds=null,mode="visual",openedDMs=[],memberCache=[];
 const prefKey="bentley-discord-preferences";
