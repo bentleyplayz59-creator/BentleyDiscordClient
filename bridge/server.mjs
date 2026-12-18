@@ -44,7 +44,6 @@ function readBody(req) {
 
 function allowedRoute(method, pathname) {
   if (method === "GET" && pathname === "/discord/users/@me") return true;
-  if (method === "GET" && pathname === "/discord/users/@me/channels") return true;
   if (method === "GET" && /^\/discord\/guilds\/\d{17,20}$/.test(pathname)) return true;
   if (method === "GET" && /^\/discord\/guilds\/\d{17,20}\/channels$/.test(pathname)) return true;
   if (method === "GET" && /^\/discord\/channels\/\d{17,20}\/messages$/.test(pathname)) return true;
