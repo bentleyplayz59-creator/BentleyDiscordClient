@@ -18,6 +18,18 @@ Tokens are encrypted before being saved in IndexedDB. The encryption key is deri
 
 If the master password is lost, encrypted tokens cannot be recovered. Clearing site data deletes the vault.
 
+## Local REST bridge (Android / Termux)
+
+GitHub Pages cannot run a private server-side API proxy. This repository includes a small Node.js bridge for Termux so the browser can perform Discord REST requests without another hosting provider. The bridge binds only to `127.0.0.1`, accepts browser requests only from this GitHub Pages origin, exposes only the Discord routes this client needs, and does not save or log bot tokens. The encrypted vault remains in browser IndexedDB.
+
+1. Install Node.js in Termux if it is not already available: `pkg install nodejs-lts`.
+2. Download `bridge/server.mjs` from this repository to your device.
+3. Run it with `node server.mjs` and leave that Termux session running while using the client.
+4. In the client Preferences, keep the bridge address as `http://127.0.0.1:8787` and select **Test local bridge**.
+5. If Chrome asks, allow loopback-network access for the GitHub Pages site.
+
+The bridge makes outbound HTTPS requests directly to Discord. It is local-only; it is not a Cloudflare Worker, public proxy, or additional hosted service. Do not expose its port on your Wi-Fi network.
+
 ## Discord limitations
 Access depends on each bot's server membership, permissions, Gateway intents, and Discord API support. To load a complete server member list, enable Server Members Intent in the Discord Developer Portal and in this client's Preferences. Message Content Intent is optional and must also be enabled in both places if message text is needed. Message Content Intent may need to be enabled in the Discord Developer Portal. Bot accounts are separate from ordinary user accounts and cannot access features reserved for user accounts.
 
