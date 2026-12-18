@@ -1,52 +1,38 @@
 # Bentley Discord Client
 
-A Discord-style browser client for managing multiple Discord bot accounts through one Cloudflare Worker.
+A Discord-style browser client for managing Discord bot accounts through one Cloudflare Worker.
 
-## Architecture
+## Simple Cloudflare setup
 
-- GitHub Pages hosts the frontend.
-- The existing Cloudflare Worker handles login, bot selection, Discord REST requests, and the Discord Gateway WebSocket.
-- The master password and every bot token are stored as Cloudflare Worker Secrets.
-- The browser receives only a short-lived signed session and public bot profile details. Bot tokens are never sent to the frontend.
-- No Google service, Workers KV, D1, Cloudflare Access, local token vault, or Termux server is used.
+The website is hosted on GitHub Pages. The existing Worker handles login, bot selection, Discord REST requests, and Gateway connections. Bot tokens never go into GitHub or the browser.
 
-## Worker Secrets
+There are only **two Worker Secrets**:
+- `SESSION_SECRET`: already generated for this Worker. Leave it alone.
+- `APP_CONFIG`: the only secret you need to edit. It contains your login password and all bot entries.
 
-Worker name: `bentley-discord-rest-bridge`
+In Cloudflare, open **Workers & Pages → bentley-discord-rest-bridge → Settings → Variables and Secrets**. Add a Secret named exactly `APP_CONFIG`.
 
-Configure these secrets under Cloudflare Dashboard → Workers & Pages → bentley-discord-rest-bridge → Settings → Variables and Secrets.
+Paste this plain-text format as its value (replace the example values):
 
-Required:
-- `MASTER_PASSWORD` — the password used on the website's login screen.
-- `SESSION_SECRET` — a long random signing secret. (Generated separately for this Worker.)
-- `BOT_REGISTRY` — JSON array describing the bot profiles. Start with `[]`.
-
-For every bot, add a separate secret named `BOT_TOKEN_<APPLICATION_ID>`. Replace `<APPLICATION_ID>` with that bot's numeric Discord application/user ID.
-
-Then set `BOT_REGISTRY` to a JSON array like:
-
-```json
-[
-  {
-    "id": "123456789012345678",
-    "name": "My Bot",
-    "tokenSecret": "BOT_TOKEN_123456789012345678"
-  }
-]
+```text
+password=choose-your-login-password
+123456789012345678|My Bot|paste-the-bot-token-here
+987654321098765432|Another Bot|paste-that-bot-token-here
 ```
 
-When adding another bot, add its `BOT_TOKEN_<APPLICATION_ID>` secret and update the `BOT_REGISTRY` secret to include its entry. The token value itself is entered only in Cloudflare Secrets, never in this repository or the website.
+The first line sets the website login password. Each additional line is one bot:
+`APPLICATION_ID|Bot Name|BOT_TOKEN`
 
-The Worker reads secret bindings by their configured names. It returns only each bot's ID and display name to the browser. The Discord REST API and Gateway connection both use the token inside the Worker.
+The application ID is the bot's numeric ID from Discord Developer Portal → your application → General Information. The token comes from that application's Bot page.
 
-## Login and sessions
+To add another bot later, edit the same `APP_CONFIG` secret and add one more line. You do not create a bot registry, separate token secrets, or JSON. Save the secret, then reload the website.
 
-The login endpoint checks `MASTER_PASSWORD` and issues an HMAC-signed session that expires after eight hours. The browser keeps the session in memory; refreshing the page requires signing in again. Logging out clears the browser's session.
+Do not paste bot tokens into ChatGPT, GitHub, or the website. Keep the `APP_CONFIG` value private.
 
-## Security notes
+## Session behavior
 
-Use a strong, unique master password and keep access to your Cloudflare account protected. The signed session is a bearer credential while valid. The GitHub Pages origin restriction is a browser CORS control, not authentication by itself; the Worker separately requires a valid signed session for protected endpoints. Do not share the master password or bot tokens.
+After login, the Worker issues a signed session that expires after eight hours. The browser keeps the session in memory, so a page refresh requires signing in again.
 
-## Deploy
+## Security
 
-GitHub Pages uses the repository's Actions workflow. The Worker source is `worker/index.js`; the deployed Worker must be updated when that source changes.
+Use a strong, unique login password and protect your Cloudflare account. The signed session is a bearer credential while valid. The GitHub Pages origin restriction is a browser CORS control, not authentication by itself; protected Worker endpoints also require a valid signed session.

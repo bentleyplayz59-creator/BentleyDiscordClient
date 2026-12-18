@@ -20,8 +20,24 @@ async function hmac(secret,value){const key=await crypto.subtle.importKey("raw",
 async function signed(payload,secret){const body=b64(new TextEncoder().encode(JSON.stringify(payload)));return body+"."+await hmac(secret,body);}
 async function verify(value,secret){if(!value||!secret)return null;const p=value.split(".");if(p.length!==2)return null;const expected=await hmac(secret,p[0]);if(!constantEqual(expected,p[1]))return null;try{return JSON.parse(new TextDecoder().decode(unb64(p[0])))}catch{return null;}}
 function constantEqual(a,b){if(typeof a!=="string"||typeof b!=="string")return false;let diff=a.length^b.length;for(let i=0;i<Math.max(a.length,b.length);i++)diff|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);return diff===0;}
-function registry(env){let list;try{list=JSON.parse(env.BOT_REGISTRY||"[]")}catch{return null;}if(!Array.isArray(list))return null;return list.filter(x=>x&&/^\d{17,20}$/.test(String(x.id))&&typeof x.name==="string"&&/^BOT_TOKEN_\d{17,20}$/.test(String(x.tokenSecret)));}
-function botFor(env,id){const entry=registry(env)?.find(x=>x.id===id);if(!entry)return null;const token=env[entry.tokenSecret];return typeof token==="string"&&token.length>=20?{id:entry.id,name:entry.name,token}:null;}
+function appConfig(env){
+  const raw=env.APP_CONFIG;
+  if(typeof raw!=="string"||!raw.trim())return null;
+  const lines=raw.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  const passwordLine=lines.find(x=>x.startsWith("password="));
+  if(!passwordLine||passwordLine.length<11)return null;
+  const password=passwordLine.slice(9);
+  const bots=[];
+  for(const line of lines){
+    if(line.startsWith("#")||line.startsWith("password="))continue;
+    const first=line.indexOf("|"),second=line.indexOf("|",first+1);
+    if(first<1||second<first+2)continue;
+    const id=line.slice(0,first).trim(),name=line.slice(first+1,second).trim(),token=line.slice(second+1).trim();
+    if(/^\d{17,20}$/.test(id)&&name&&token.length>=20)bots.push({id,name,token});
+  }
+  return {password,bots};
+}
+function botFor(env,id){return appConfig(env)?.bots.find(x=>x.id===id)||null;}
 async function session(request,env){const token=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");const data=await verify(token,env.SESSION_SECRET);return data&&data.exp>Date.now()/1000?data:null;}
 function allowedRoute(method,p){return(method==="GET"&&[ "/users/@me","/users/@me/channels"].includes(p))||(method==="GET"&&/^\/guilds\/\d{17,20}$/.test(p))||(method==="GET"&&/^\/guilds\/\d{17,20}\/channels$/.test(p))||(method==="GET"&&/^\/channels\/\d{17,20}\/messages$/.test(p))||(method==="POST"&&/^\/channels\/\d{17,20}\/messages$/.test(p))||(method==="POST"&&/^\/channels\/\d{17,20}\/threads$/.test(p))||(method==="POST"&&/^\/webhooks\/\d{17,20}\/[A-Za-z0-9._-]+$/.test(p))||(method==="POST"&&p==="/users/@me/channels");}
 async function discordFetch(request,env,url,bot){
@@ -40,7 +56,7 @@ async function gateway(request,env,url){
   if(request.headers.get("Upgrade")!=="websocket")return json({error:"WebSocket upgrade required."},426);
   const ticket=await verify(url.searchParams.get("ticket"),env.SESSION_SECRET);
   if(!ticket||ticket.exp<Date.now()/1000||ticket.kind!=="gateway")return json({error:"Gateway ticket expired. Reconnect."},401);
-  const bot=botFor(env,ticket.bot);if(!bot)return json({error:"Bot secret is missing or not registered."},404);
+  const bot=botFor(env,ticket.bot);if(!bot)return json({error:"Bot is not listed in APP_CONFIG."},404);
   try{
     const upstream=await fetch("https://gateway.discord.gg/?v=10&encoding=json",{headers:{Upgrade:"websocket"}});
     const remote=upstream.webSocket;if(!remote)return json({error:"Discord Gateway did not accept the WebSocket."},502);
@@ -59,29 +75,29 @@ export default {async fetch(request,env){
   if(request.method==="OPTIONS")return origin===ORIGIN?new Response(null,{status:204,headers:cors(origin)}):json({error:"Origin not allowed."},403,origin);
   if(request.method==="GET"&&url.pathname==="/health")return json({ok:true,service:"Bentley Discord REST Worker"});
   if(origin!==ORIGIN)return json({error:"Requests must come from the official client website."},403,origin);
-  if(request.method==="GET"&&url.pathname==="/auth/status")return json({configured:!!(env.MASTER_PASSWORD&&env.SESSION_SECRET&&env.BOT_REGISTRY)});
+  if(request.method==="GET"&&url.pathname==="/auth/status")return json({configured:!!(appConfig(env)?.password&&env.SESSION_SECRET)});
   if(request.method==="POST"&&url.pathname==="/auth/login"){
-    if(!env.MASTER_PASSWORD||!env.SESSION_SECRET)return json({error:"Worker login secrets are not configured."},503);
+    const config=appConfig(env);if(!config?.password||!env.SESSION_SECRET)return json({error:"APP_CONFIG and SESSION_SECRET are not configured."},503);
     let body;try{body=await request.json()}catch{return json({error:"Invalid login request."},400);}
-    if(typeof body.password!=="string"||!constantEqual(body.password,env.MASTER_PASSWORD))return json({error:"Incorrect password."},401);
+    if(typeof body.password!=="string"||!constantEqual(body.password,config.password))return json({error:"Incorrect password."},401);
     const token=await signed({exp:Math.floor(Date.now()/1000)+SESSION_TTL,nonce:crypto.randomUUID()},env.SESSION_SECRET);
     return json({ok:true,session:token,expiresIn:SESSION_TTL});
   }
   if(request.method==="POST"&&url.pathname==="/auth/logout")return json({ok:true});
   const auth=await session(request,env);if(!auth)return json({error:"Your session expired. Sign in again."},401);
   if(request.method==="GET"&&url.pathname==="/bots"){
-    const list=registry(env);if(!list)return json({error:"BOT_REGISTRY must be valid JSON."},503);
-    return json({bots:list.filter(x=>botFor(env,x.id)).map(x=>({id:x.id,name:x.name}))});
+    const config=appConfig(env);if(!config)return json({error:"APP_CONFIG is missing or invalid."},503);
+    return json({bots:config.bots.map(x=>({id:x.id,name:x.name}))});
   }
   if(request.method==="POST"&&url.pathname==="/gateway-ticket"){
-    const id=request.headers.get("X-Bot-ID")||"";if(!botFor(env,id))return json({error:"Bot is not registered or its token secret is missing."},404);
+    const id=request.headers.get("X-Bot-ID")||"";if(!botFor(env,id))return json({error:"Bot is not listed in APP_CONFIG."},404);
     const ticket=await signed({kind:"gateway",bot:id,exp:Math.floor(Date.now()/1000)+60},env.SESSION_SECRET);
     return json({ticket});
   }
   if(url.pathname==="/gateway")return gateway(request,env,url);
   if(url.pathname.startsWith("/discord/")){
     if(!allowedRoute(request.method,url.pathname.slice("/discord".length)))return json({error:"This Discord API route is not enabled."},404);
-    const bot=botFor(env,request.headers.get("X-Bot-ID")||"");if(!bot)return json({error:"Bot is not registered or its token secret is missing."},404);
+    const bot=botFor(env,request.headers.get("X-Bot-ID")||"");if(!bot)return json({error:"Bot is not listed in APP_CONFIG."},404);
     return discordFetch(request,env,url,bot);
   }
   return json({error:"Not found."},404);
