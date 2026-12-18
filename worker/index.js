@@ -111,7 +111,8 @@ export default {async fetch(request,env){
   const auth=await session(request,env);if(!auth)return json({error:"Your session expired. Sign in again."},401);
   if(request.method==="GET"&&url.pathname==="/bots"){
     const config=appConfig(env);if(!config)return json({error:"APP_CONFIG is missing or invalid."},503);
-    const bots=await configuredBots(env);\n    return json({bots:(bots||[]).filter(x=>x.id&&!x.identityError).map(x=>({id:x.id,name:x.name})) , invalid:(bots||[]).filter(x=>x.identityError).map(x=>({name:x.name,error:x.identityError}))});
+    const bots=await configuredBots(env);
+    return json({bots:(bots||[]).filter(x=>x.id&&!x.identityError).map(x=>({id:x.id,name:x.name})) , invalid:(bots||[]).filter(x=>x.identityError).map(x=>({name:x.name,error:x.identityError}))});
   }
   if(request.method==="POST"&&url.pathname==="/gateway-ticket"){
     const id=request.headers.get("X-Bot-ID")||"";if(!await botFor(env,id))return json({error:"Bot is not listed in APP_CONFIG."},404);
