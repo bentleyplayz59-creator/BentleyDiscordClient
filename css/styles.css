@@ -29,3 +29,8 @@ body.compact .messages{gap:8px;padding-top:12px;padding-bottom:12px}body.compact
 #member-list .member-nav-item{display:flex;align-items:center;gap:9px;min-height:34px}
 .member-avatar,.member-avatar-fallback{width:23px;height:23px;min-width:23px;border-radius:50%;object-fit:cover;display:inline-grid;place-items:center;flex:none;background:var(--panel2);font-size:11px;font-weight:700}
 #bot-avatar img{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}
+
+/* Mobile viewport: remove the desktop details column and prevent horizontal stretching. */
+.app{width:100%;max-width:100vw;min-width:0;grid-template-columns:54px minmax(190px,245px) minmax(0,1fr);overflow:hidden}
+@media(max-width:900px){.app{grid-template-columns:50px minmax(180px, min(34vw,235px)) minmax(0,1fr)}.details{display:none}.chat-head{padding-left:12px;padding-right:12px}.chat-head .secondary{font-size:11px;padding:8px}}
+@media(max-width:560px){.app{grid-template-columns:44px minmax(150px,40vw) minmax(0,1fr)}.rail{padding-left:3px;padding-right:3px}.sidebar header{padding-left:9px;padding-right:7px}.active-bot{margin-left:6px;margin-right:6px;padding:7px;gap:6px}.active-bot small{font-size:9px}.section-label{font-size:9px;padding-left:7px;padding-right:7px}.nav-item{font-size:11px;padding:7px 5px}.composer{padding-left:8px;padding-right:8px}.composer-tools span{display:none}.chat-head h2{font-size:13px}.chat-head .secondary{display:none}}

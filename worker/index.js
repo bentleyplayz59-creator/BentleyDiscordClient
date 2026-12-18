@@ -1,7 +1,7 @@
 const ORIGIN = "https://bentleyplayz59-creator.github.io";
 const DISCORD_API = "https://discord.com/api/v10";
 const MAX_BODY_BYTES = 100_000;
-const SESSION_TTL = 8 * 60 * 60;
+const SESSION_TTL = 10 * 60;
 
 function cors(origin) {
   const h = new Headers({
