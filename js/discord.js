@@ -8,7 +8,14 @@ guildChannels(id){return this.request("/guilds/"+encodeURIComponent(id)+"/channe
 guildMembers(id){if(!this.ready||this.ws?.readyState!==1)return Promise.reject(Error("Discord Gateway is not connected."));const cached=this.memberCache.get(id);if(cached&&Date.now()-cached.time<30000)return Promise.resolve(cached.members);for(const pending of this.memberRequests.values())if(pending.guildId===id)return pending.promise;const last=this.memberCooldown.get(id)||0;if(Date.now()-last<30000)return Promise.reject(Error("Discord limits full member-list requests to one per server every 30 seconds. Try again shortly."));const nonce=(Date.now().toString(36)+Math.random().toString(36).slice(2)).slice(0,32);this.memberCooldown.set(id,Date.now());const promise=new Promise((resolve,reject)=>{const timer=setTimeout(()=>{this.memberRequests.delete(nonce);reject(Error("Discord did not finish sending the server member list within 30 seconds."))},30000);this.memberRequests.set(nonce,{guildId:id,resolve,reject,timer,chunks:new Map(),count:null,promise:null});this.ws.send(JSON.stringify({op:8,d:{guild_id:id,query:"",limit:0,presences:false,nonce}}))});this.memberRequests.get(nonce).promise=promise;return promise}
 listDMs(){return this.request("/users/@me/channels")}
 messages(id){return this.request("/channels/"+encodeURIComponent(id)+"/messages?limit=50")}
-send(id,payload){return this.request("/channels/"+encodeURIComponent(id)+"/messages",{method:"POST",body:JSON.stringify(payload)})}
+send(id,payload){
+ const data={...payload},threadId=data.thread_id,threadName=data.thread_name;
+ delete data.thread_id;delete data.thread_name;
+ if(data.username||data.avatar_url)throw Error("Webhook username/avatar overrides are not supported for bot-token messages. Remove those fields or use a webhook sender.");
+ if(threadName)return this.request("/channels/"+encodeURIComponent(id)+"/threads",{method:"POST",body:JSON.stringify({name:threadName,message:data})});
+ const path="/channels/"+encodeURIComponent(id)+"/messages"+(threadId?"?thread_id="+encodeURIComponent(threadId):"");
+ return this.request(path,{method:"POST",body:JSON.stringify(data)});
+ }
 createDM(userId){return this.request("/users/@me/channels",{method:"POST",body:JSON.stringify({recipient_id:userId})})}
 
 finishMemberRequest(nonce,request,error=null){clearTimeout(request.timer);this.memberRequests.delete(nonce);if(error){request.reject(error);return}const members=[...request.chunks.entries()].sort((a,b)=>a[0]-b[0]).flatMap(x=>x[1]);this.memberCache.set(request.guildId,{members,time:Date.now()});request.resolve(members)}
