@@ -1,116 +1,88 @@
 const ORIGIN = "https://bentleyplayz59-creator.github.io";
 const DISCORD_API = "https://discord.com/api/v10";
 const MAX_BODY_BYTES = 100_000;
+const SESSION_TTL = 8 * 60 * 60;
 
-function json(data, status, origin) {
-  const headers = {
-    "Content-Type": "application/json; charset=utf-8",
-    "Cache-Control": "no-store",
-    "X-Content-Type-Options": "nosniff",
-    "Vary": "Origin"
-  };
-  if (origin === ORIGIN) {
-    headers["Access-Control-Allow-Origin"] = ORIGIN;
-    headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS";
-    headers["Access-Control-Allow-Headers"] = "Content-Type, X-Bot-Token";
-    headers["Access-Control-Max-Age"] = "600";
-  }
-  return new Response(JSON.stringify(data), { status: status || 200, headers });
+function cors(origin) {
+  const h = new Headers({
+    "Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store",
+    "X-Content-Type-Options":"nosniff","Vary":"Origin",
+    "Access-Control-Allow-Origin":ORIGIN,"Access-Control-Allow-Methods":"GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers":"Content-Type, Authorization, X-Bot-ID",
+    "Access-Control-Max-Age":"600"
+  });
+  return h;
 }
-
-function allowedRoute(method, pathname) {
-  if (method === "GET" && pathname === "/discord/users/@me") return true;
-  if (method === "GET" && pathname === "/discord/users/@me/channels") return true;
-  if (method === "GET" && /^\/discord\/guilds\/\d{17,20}$/.test(pathname)) return true;
-  if (method === "GET" && /^\/discord\/guilds\/\d{17,20}\/channels$/.test(pathname)) return true;
-  if (method === "GET" && /^\/discord\/channels\/\d{17,20}\/messages$/.test(pathname)) return true;
-  if (method === "POST" && /^\/discord\/channels\/\d{17,20}\/messages$/.test(pathname)) return true;
-  if (method === "POST" && /^\/discord\/channels\/\d{17,20}\/threads$/.test(pathname)) return true;
-  if (method === "POST" && /^\/discord\/webhooks\/\d{17,20}\/[A-Za-z0-9._-]+$/.test(pathname)) return true;
-  if (method === "POST" && pathname === "/discord/users/@me/channels") return true;
-  return false;
+function json(data,status=200,origin=ORIGIN){return new Response(JSON.stringify(data),{status,headers:cors(origin)});}
+function b64(bytes){return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
+function unb64(s){s=s.replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";return Uint8Array.from(atob(s),c=>c.charCodeAt(0));}
+async function hmac(secret,value){const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);return b64(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(value)));}
+async function signed(payload,secret){const body=b64(new TextEncoder().encode(JSON.stringify(payload)));return body+"."+await hmac(secret,body);}
+async function verify(value,secret){if(!value||!secret)return null;const p=value.split(".");if(p.length!==2)return null;const expected=await hmac(secret,p[0]);if(!constantEqual(expected,p[1]))return null;try{return JSON.parse(new TextDecoder().decode(unb64(p[0])))}catch{return null;}}
+function constantEqual(a,b){if(typeof a!=="string"||typeof b!=="string")return false;let diff=a.length^b.length;for(let i=0;i<Math.max(a.length,b.length);i++)diff|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);return diff===0;}
+function registry(env){let list;try{list=JSON.parse(env.BOT_REGISTRY||"[]")}catch{return null;}if(!Array.isArray(list))return null;return list.filter(x=>x&&/^\d{17,20}$/.test(String(x.id))&&typeof x.name==="string"&&/^BOT_TOKEN_\d{17,20}$/.test(String(x.tokenSecret)));}
+function botFor(env,id){const entry=registry(env)?.find(x=>x.id===id);if(!entry)return null;const token=env[entry.tokenSecret];return typeof token==="string"&&token.length>=20?{id:entry.id,name:entry.name,token}:null;}
+async function session(request,env){const token=(request.headers.get("Authorization")||"").replace(/^Bearer\s+/i,"");const data=await verify(token,env.SESSION_SECRET);return data&&data.exp>Date.now()/1000?data:null;}
+function allowedRoute(method,p){return(method==="GET"&&[ "/users/@me","/users/@me/channels"].includes(p))||(method==="GET"&&/^\/guilds\/\d{17,20}$/.test(p))||(method==="GET"&&/^\/guilds\/\d{17,20}\/channels$/.test(p))||(method==="GET"&&/^\/channels\/\d{17,20}\/messages$/.test(p))||(method==="POST"&&/^\/channels\/\d{17,20}\/messages$/.test(p))||(method==="POST"&&/^\/channels\/\d{17,20}\/threads$/.test(p))||(method==="POST"&&/^\/webhooks\/\d{17,20}\/[A-Za-z0-9._-]+$/.test(p))||(method==="POST"&&p==="/users/@me/channels");}
+async function discordFetch(request,env,url,bot){
+  const method=request.method,raw=method==="POST"?await request.text():undefined;
+  if(raw!==undefined&&(raw.length>MAX_BODY_BYTES||Number(request.headers.get("Content-Length")||0)>MAX_BODY_BYTES))return json({error:"Request body is too large."},413);
+  let body;if(raw!==undefined){try{body=JSON.stringify(JSON.parse(raw));}catch{return json({error:"Request body must be valid JSON."},400);}}
+  try{
+    const upstream=await fetch(DISCORD_API+url.pathname.slice("/discord".length)+url.search,{method,headers:{"Authorization":"Bot "+bot.token,...(body===undefined?{}:{"Content-Type":"application/json"})},...(body===undefined?{}:{body}),signal:AbortSignal.timeout(20000)});
+    const headers=new Headers({"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Access-Control-Allow-Origin":ORIGIN,"Vary":"Origin"});
+    const ct=upstream.headers.get("Content-Type");if(ct)headers.set("Content-Type",ct);
+    for(const n of ["Retry-After","X-RateLimit-Limit","X-RateLimit-Remaining","X-RateLimit-Reset-After","X-RateLimit-Bucket","X-RateLimit-Global"]){const v=upstream.headers.get(n);if(v)headers.set(n,v);}
+    return new Response(upstream.body,{status:upstream.status,headers});
+  }catch{return json({error:"The Worker could not reach Discord. Try again shortly."},502);}
 }
-
-export default {
-  async fetch(request) {
-    const origin = request.headers.get("Origin") || "";
-    const url = new URL(request.url);
-
-    if (origin && origin !== ORIGIN) {
-      return json({ error: "Origin not allowed." }, 403, origin);
-    }
-
-    if (request.method === "OPTIONS") {
-      if (origin !== ORIGIN) return json({ error: "Origin not allowed." }, 403, origin);
-      return new Response(null, {
-        status: 204,
-        headers: {
-          "Access-Control-Allow-Origin": ORIGIN,
-          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-          "Access-Control-Allow-Headers": "Content-Type, X-Bot-Token",
-          "Access-Control-Max-Age": "600",
-          "Vary": "Origin"
-        }
-      });
-    }
-
-    if (request.method === "GET" && url.pathname === "/health") {
-      return json({ ok: true, service: "Bentley Discord REST Worker" }, 200, origin);
-    }
-
-    if (origin !== ORIGIN) {
-      return json({ error: "Requests must come from the Bentley Discord Client website." }, 403, origin);
-    }
-
-    if (!allowedRoute(request.method, url.pathname)) {
-      return json({ error: "This Discord API route is not enabled." }, 404, origin);
-    }
-
-    const webhookRoute = request.method === "POST" && /^\/discord\/webhooks\/\d{17,20}\/[A-Za-z0-9._-]+$/.test(url.pathname);
-    const token = request.headers.get("X-Bot-Token") || "";
-    if (!webhookRoute && (token.length < 20 || token.length > 256 || /\s/.test(token))) {
-      return json({ error: "A valid bot token header is required." }, 401, origin);
-    }
-
-    let body;
-    if (request.method === "POST") {
-      const length = Number(request.headers.get("Content-Length") || 0);
-      if (length > MAX_BODY_BYTES) return json({ error: "Request body is too large." }, 413, origin);
-      const raw = await request.text();
-      if (raw.length > MAX_BODY_BYTES) return json({ error: "Request body is too large." }, 413, origin);
-      try {
-        body = JSON.stringify(JSON.parse(raw));
-      } catch {
-        return json({ error: "Request body must be valid JSON." }, 400, origin);
-      }
-    }
-
-    try {
-      const upstream = await fetch(DISCORD_API + url.pathname.slice("/discord".length) + url.search, {
-        method: request.method,
-        headers: {
-          ...(!webhookRoute ? { "Authorization": "Bot " + token } : {}),
-          ...(body === undefined ? {} : { "Content-Type": "application/json" })
-        },
-        ...(body === undefined ? {} : { body }),
-        signal: AbortSignal.timeout(20_000)
-      });
-
-      const headers = new Headers({
-        "Cache-Control": "no-store",
-        "X-Content-Type-Options": "nosniff",
-        "Vary": "Origin",
-        "Access-Control-Allow-Origin": ORIGIN
-      });
-      const contentType = upstream.headers.get("Content-Type");
-      if (contentType) headers.set("Content-Type", contentType);
-      for (const name of ["Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset-After", "X-RateLimit-Bucket", "X-RateLimit-Global"]) {
-        const value = upstream.headers.get(name);
-        if (value) headers.set(name, value);
-      }
-      return new Response(upstream.body, { status: upstream.status, headers });
-    } catch {
-      return json({ error: "The Cloudflare Worker could not reach Discord. Try again shortly." }, 502, origin);
-    }
+async function gateway(request,env,url){
+  if(request.headers.get("Upgrade")!=="websocket")return json({error:"WebSocket upgrade required."},426);
+  const ticket=await verify(url.searchParams.get("ticket"),env.SESSION_SECRET);
+  if(!ticket||ticket.exp<Date.now()/1000||ticket.kind!=="gateway")return json({error:"Gateway ticket expired. Reconnect."},401);
+  const bot=botFor(env,ticket.bot);if(!bot)return json({error:"Bot secret is missing or not registered."},404);
+  try{
+    const upstream=await fetch("https://gateway.discord.gg/?v=10&encoding=json",{headers:{Upgrade:"websocket"}});
+    const remote=upstream.webSocket;if(!remote)return json({error:"Discord Gateway did not accept the WebSocket."},502);
+    remote.accept();
+    const pair=new WebSocketPair(),client=pair[0],server=pair[1];server.accept();
+    const relay=(from,to,replaceIdentify=false)=>{from.addEventListener("message",event=>{let data=event.data;if(replaceIdentify&&typeof data==="string"){try{const packet=JSON.parse(data);if(packet?.op===2&&packet.d){packet.d.token=bot.token;data=JSON.stringify(packet);}}catch{}}try{to.send(data)}catch{try{from.close()}catch{}}});};
+    relay(server,remote,true);relay(remote,server,false);
+    const close=(a,b)=>{try{a.addEventListener("close",()=>b.close())}catch{}};
+    close(server,remote);close(remote,server);
+    return new Response(null,{status:101,webSocket:client});
+  }catch{return json({error:"Could not connect to Discord Gateway."},502);}
+}
+export default {async fetch(request,env){
+  const origin=request.headers.get("Origin")||"",url=new URL(request.url);
+  if(origin&&origin!==ORIGIN)return json({error:"Origin not allowed."},403,origin);
+  if(request.method==="OPTIONS")return origin===ORIGIN?new Response(null,{status:204,headers:cors(origin)}):json({error:"Origin not allowed."},403,origin);
+  if(request.method==="GET"&&url.pathname==="/health")return json({ok:true,service:"Bentley Discord REST Worker"});
+  if(origin!==ORIGIN)return json({error:"Requests must come from the official client website."},403,origin);
+  if(request.method==="GET"&&url.pathname==="/auth/status")return json({configured:!!(env.MASTER_PASSWORD&&env.SESSION_SECRET&&env.BOT_REGISTRY)});
+  if(request.method==="POST"&&url.pathname==="/auth/login"){
+    if(!env.MASTER_PASSWORD||!env.SESSION_SECRET)return json({error:"Worker login secrets are not configured."},503);
+    let body;try{body=await request.json()}catch{return json({error:"Invalid login request."},400);}
+    if(typeof body.password!=="string"||!constantEqual(body.password,env.MASTER_PASSWORD))return json({error:"Incorrect password."},401);
+    const token=await signed({exp:Math.floor(Date.now()/1000)+SESSION_TTL,nonce:crypto.randomUUID()},env.SESSION_SECRET);
+    return json({ok:true,session:token,expiresIn:SESSION_TTL});
   }
-};
+  if(request.method==="POST"&&url.pathname==="/auth/logout")return json({ok:true});
+  const auth=await session(request,env);if(!auth)return json({error:"Your session expired. Sign in again."},401);
+  if(request.method==="GET"&&url.pathname==="/bots"){
+    const list=registry(env);if(!list)return json({error:"BOT_REGISTRY must be valid JSON."},503);
+    return json({bots:list.filter(x=>botFor(env,x.id)).map(x=>({id:x.id,name:x.name}))});
+  }
+  if(request.method==="POST"&&url.pathname==="/gateway-ticket"){
+    const id=request.headers.get("X-Bot-ID")||"";if(!botFor(env,id))return json({error:"Bot is not registered or its token secret is missing."},404);
+    const ticket=await signed({kind:"gateway",bot:id,exp:Math.floor(Date.now()/1000)+60},env.SESSION_SECRET);
+    return json({ticket});
+  }
+  if(url.pathname==="/gateway")return gateway(request,env,url);
+  if(url.pathname.startsWith("/discord/")){
+    if(!allowedRoute(request.method,url.pathname.slice("/discord".length)))return json({error:"This Discord API route is not enabled."},404);
+    const bot=botFor(env,request.headers.get("X-Bot-ID")||"");if(!bot)return json({error:"Bot is not registered or its token secret is missing."},404);
+    return discordFetch(request,env,url,bot);
+  }
+  return json({error:"Not found."},404);
+}};
