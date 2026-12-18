@@ -1,7 +1,8 @@
 import {Discord,avatar,time} from "./discord.js?v=20261218-13";
 const $=s=>document.querySelector(s),REST_WORKER_URL="https://bentley-discord-rest-bridge.bentleyplayz37.workers.dev";
 let bots=[],sessionToken=null,activeId=null,client=null,channel=null,guild=null,cache=new Map(),queuedEmbeds=null,queuedMessage=null,mode="visual",openedDMs=[],memberCache=[],selectionEpoch=0,channelEpoch=0,dmMatchIds=new Set(),selectedDMUserId=null;
-const prefKey="bentley-discord-preferences";\nconst sessionStorageKey="bentley-discord-session";
+const prefKey="bentley-discord-preferences";
+const sessionStorageKey="bentley-discord-session";
 function toast(message,type=""){const n=document.createElement("div");n.className="toast "+type;n.textContent=message;$("#toasts").append(n);setTimeout(()=>n.remove(),4000)}
 function prefs(){const defaults={theme:"dark",accent:"#5865f2",compact:false,avatars:true,bridgeUrl:REST_WORKER_URL,membersIntent:true,messageContentIntent:false};try{return{...defaults,...JSON.parse(localStorage.getItem(prefKey)||"{}"),bridgeUrl:REST_WORKER_URL}}catch{return defaults}}
 function dmStorageKey(botId=activeId){return "bentley-discord-dms-"+botId}
