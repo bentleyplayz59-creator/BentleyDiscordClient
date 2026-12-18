@@ -1,4 +1,3 @@
-import {Vault} from "./vault.js?v=20261218-11";
 import {Discord,avatar,time} from "./discord.js?v=20261218-13";
 const $=s=>document.querySelector(s),REST_WORKER_URL="https://bentley-discord-rest-bridge.bentleyplayz37.workers.dev";
 let bots=[],sessionToken=null,activeId=null,client=null,channel=null,guild=null,cache=new Map(),queuedEmbeds=null,queuedMessage=null,mode="visual",openedDMs=[],memberCache=[],selectionEpoch=0,channelEpoch=0,dmMatchIds=new Set(),selectedDMUserId=null;
