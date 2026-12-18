@@ -7,7 +7,7 @@ A Discord-inspired browser client for managing multiple Discord bot accounts.
 - Encrypted bot tokens stored in browser IndexedDB; master password is not stored.
 - Multiple saved bot profiles and quick switching.
 - Discord-style server, channel, DM, and message interface.
-- Discord REST API helpers for channel history and sending messages.
+- Discord REST API helpers for channel history, sending messages, and paginated server-member lookup when the Server Members privileged intent is enabled.
 - Gateway connection foundation for live message events and presence.
 - Visual embed composer and raw JSON embed editor.
 - Responsive desktop and mobile layout.
@@ -19,9 +19,9 @@ Tokens are encrypted before being saved in IndexedDB. The encryption key is deri
 If the master password is lost, encrypted tokens cannot be recovered. Clearing site data deletes the vault.
 
 ## Discord limitations
-Access depends on each bot's server membership, permissions, Gateway intents, and Discord API support. Message Content Intent may need to be enabled in the Discord Developer Portal. Bot accounts are separate from ordinary user accounts and cannot access features reserved for user accounts.
+Access depends on each bot's server membership, permissions, Gateway intents, and Discord API support. To load a complete server member list, enable Server Members Intent in the Discord Developer Portal and in this client's Preferences. Message Content Intent is optional and must also be enabled in both places if message text is needed. Message Content Intent may need to be enabled in the Discord Developer Portal. Bot accounts are separate from ordinary user accounts and cannot access features reserved for user accounts.
 
-This is an initial implementation. Browser-origin API requests and DM listing may be restricted by Discord's current API behavior and will need live testing. Features not exposed to bots by Discord cannot be provided here.
+Bots do not have a general-purpose DM inbox. Select a server member in the member list to open a DM; the client stores opened conversations locally. Full member lookup requires Discord's privileged Server Members intent. Features not exposed to bots by Discord cannot be provided here.
 
 ## Deploy
 In repository Settings → Pages, choose GitHub Actions as the deployment source. The workflow publishes the repository root. GitHub Pages is static hosting; no secrets or bot tokens belong in the repository or workflow.
