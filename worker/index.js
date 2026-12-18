@@ -44,13 +44,13 @@ function appConfig(env){
 async function identifyBot(bot){
   if(bot.id)return bot;
   const cached=botIdentityCache.get(bot.token);
-  if(cached&&cached.expires>Date.now())return {...bot,id:cached.id,discordName:cached.discordName};
+  if(cached&&cached.expires>Date.now())return {...bot,id:cached.id,discordName:cached.discordName,avatar:cached.avatar};
   const response=await fetch(DISCORD_API+"/users/@me",{headers:{Authorization:"Bot "+bot.token},signal:AbortSignal.timeout(12000)});
   if(!response.ok)throw new Error("Discord rejected the token labelled "+bot.name+" (HTTP "+response.status+").");
   const user=await response.json();
   if(!/^\d{17,20}$/.test(user.id||""))throw new Error("Discord did not return a valid bot ID for "+bot.name+".");
-  botIdentityCache.set(bot.token,{id:user.id,discordName:user.username,expires:Date.now()+10*60*1000});
-  return {...bot,id:user.id,discordName:user.username};
+  botIdentityCache.set(bot.token,{id:user.id,discordName:user.username,avatar:user.avatar||null,expires:Date.now()+10*60*1000});
+  return {...bot,id:user.id,discordName:user.username,avatar:user.avatar||null};
 }
 async function configuredBots(env){
   const config=appConfig(env);
@@ -84,13 +84,41 @@ async function gateway(request,env,url){
   try{
     const upstream=await fetch("https://gateway.discord.gg/?v=10&encoding=json",{headers:{Upgrade:"websocket"}});
     const remote=upstream.webSocket;if(!remote)return json({error:"Discord Gateway did not accept the WebSocket."},502);
-    remote.accept();
-    const pair=new WebSocketPair(),client=pair[0],server=pair[1];server.accept();
-    const relay=(from,to,replaceIdentify=false)=>{from.addEventListener("message",event=>{let data=event.data;if(replaceIdentify&&typeof data==="string"){try{const packet=JSON.parse(data);if(packet?.op===2&&packet.d){packet.d.token=bot.token;data=JSON.stringify(packet);}}catch{}}try{to.send(data)}catch{try{from.close()}catch{}}});};
-    relay(server,remote,true);relay(remote,server,false);
-    const close=(a,b)=>{try{a.addEventListener("close",()=>b.close())}catch{}};
-    close(server,remote);close(remote,server);
-    return new Response(null,{status:101,webSocket:client});
+    remote.accept({allowHalfOpen:true});
+    remote.binaryType="arraybuffer";
+    const pair=new WebSocketPair(),client=pair[0],server=pair[1];
+    server.accept({allowHalfOpen:true});
+    server.binaryType="arraybuffer";
+    const safeClose=(socket,event)=>{
+      let code=event.code||1011;
+      if([1005,1006,1015].includes(code))code=1011;
+      const reason=typeof event.reason==="string"?event.reason.slice(0,100):"";
+      try{socket.close(code,reason)}catch{try{socket.close(1011,"Gateway connection ended")}catch{}}
+    };
+    const relay=(from,to,replaceIdentify=false)=>{
+      from.addEventListener("message",event=>{
+        let data=event.data;
+        if(replaceIdentify&&typeof data==="string"){
+          try{const packet=JSON.parse(data);if(packet?.op===2&&packet.d){packet.d.token=bot.token;data=JSON.stringify(packet);}}catch{}
+        }
+        try{to.send(data)}catch(error){
+          console.error("Gateway relay send failed",String(error));
+          try{from.close(1011,"Gateway relay failed")}catch{}
+          try{to.close(1011,"Gateway relay failed")}catch{}
+        }
+      });
+      from.addEventListener("close",event=>safeClose(to,event));
+      from.addEventListener("error",()=>{
+        console.error("Gateway WebSocket error");
+        try{to.close(1011,"Gateway socket error")}catch{}
+      });
+    };
+    relay(server,remote,true);
+    relay(remote,server,false);
+    const headers=new Headers();
+    const protocol=upstream.headers.get("Sec-WebSocket-Protocol");
+    if(protocol)headers.set("Sec-WebSocket-Protocol",protocol);
+    return new Response(null,{status:101,webSocket:client,headers});
   }catch{return json({error:"Could not connect to Discord Gateway."},502);}
 }
 export default {async fetch(request,env){
@@ -112,7 +140,7 @@ export default {async fetch(request,env){
   if(request.method==="GET"&&url.pathname==="/bots"){
     const config=appConfig(env);if(!config)return json({error:"APP_CONFIG is missing or invalid."},503);
     const bots=await configuredBots(env);
-    return json({bots:(bots||[]).filter(x=>x.id&&!x.identityError).map(x=>({id:x.id,name:x.name})) , invalid:(bots||[]).filter(x=>x.identityError).map(x=>({name:x.name,error:x.identityError}))});
+    return json({bots:(bots||[]).filter(x=>x.id&&!x.identityError).map(x=>({id:x.id,name:x.name,avatar:x.avatar||null})) , invalid:(bots||[]).filter(x=>x.identityError).map(x=>({name:x.name,error:x.identityError}))});
   }
   if(request.method==="POST"&&url.pathname==="/gateway-ticket"){
     const id=request.headers.get("X-Bot-ID")||"";if(!await botFor(env,id))return json({error:"Bot is not listed in APP_CONFIG."},404);
