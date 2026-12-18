@@ -9,9 +9,17 @@ guildMembers(id){if(!this.ready||this.ws?.readyState!==1)return Promise.reject(E
 listDMs(){return this.request("/users/@me/channels")}
 messages(id){return this.request("/channels/"+encodeURIComponent(id)+"/messages?limit=50")}
 send(id,payload){
- const data={...payload},threadId=data.thread_id,threadName=data.thread_name;
- delete data.thread_id;delete data.thread_name;
- if(data.username||data.avatar_url)throw Error("Webhook username/avatar overrides are not supported for bot-token messages. Remove those fields or use a webhook sender.");
+ const data={...payload},threadId=data.thread_id,threadName=data.thread_name,webhookUrl=data.webhook_url;
+ delete data.thread_id;delete data.thread_name;delete data.webhook_url;
+ if(webhookUrl){
+  let u;try{u=new URL(webhookUrl)}catch{throw Error("Webhook URL is invalid.")}
+  if(!["discord.com","discordapp.com","canary.discord.com","ptb.discord.com"].includes(u.hostname))throw Error("Webhook URL must use an official Discord domain.");
+  const m=u.pathname.match(/^\/api\/webhooks\/(\d{17,20})\/([A-Za-z0-9._-]+)$/);
+  if(!m)throw Error("Webhook URL must contain a valid webhook ID and token.");
+  const qs=new URLSearchParams({wait:"true"});if(threadId)qs.set("thread_id",threadId);if(threadName)qs.set("thread_name",threadName);
+  return this.request("/webhooks/"+m[1]+"/"+m[2]+"?"+qs.toString(),{method:"POST",body:JSON.stringify(data)});
+ }
+ if(data.username||data.avatar_url)throw Error("Webhook profile overrides require a webhook URL.");
  if(threadName)return this.request("/channels/"+encodeURIComponent(id)+"/threads",{method:"POST",body:JSON.stringify({name:threadName,message:data})});
  const path="/channels/"+encodeURIComponent(id)+"/messages"+(threadId?"?thread_id="+encodeURIComponent(threadId):"");
  return this.request(path,{method:"POST",body:JSON.stringify(data)});

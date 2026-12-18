@@ -26,6 +26,7 @@ function allowedRoute(method, pathname) {
   if (method === "GET" && /^\/discord\/channels\/\d{17,20}\/messages$/.test(pathname)) return true;
   if (method === "POST" && /^\/discord\/channels\/\d{17,20}\/messages$/.test(pathname)) return true;
   if (method === "POST" && /^\/discord\/channels\/\d{17,20}\/threads$/.test(pathname)) return true;
+  if (method === "POST" && /^\/discord\/webhooks\/\d{17,20}\/[A-Za-z0-9._-]+$/.test(pathname)) return true;
   if (method === "POST" && pathname === "/discord/users/@me/channels") return true;
   return false;
 }
@@ -65,8 +66,9 @@ export default {
       return json({ error: "This Discord API route is not enabled." }, 404, origin);
     }
 
+    const webhookRoute = request.method === "POST" && /^\/discord\/webhooks\/\d{17,20}\/[A-Za-z0-9._-]+$/.test(url.pathname);
     const token = request.headers.get("X-Bot-Token") || "";
-    if (token.length < 20 || token.length > 256 || /\s/.test(token)) {
+    if (!webhookRoute && (token.length < 20 || token.length > 256 || /\s/.test(token))) {
       return json({ error: "A valid bot token header is required." }, 401, origin);
     }
 
@@ -87,7 +89,7 @@ export default {
       const upstream = await fetch(DISCORD_API + url.pathname.slice("/discord".length) + url.search, {
         method: request.method,
         headers: {
-          "Authorization": "Bot " + token,
+          ...(!webhookRoute ? { "Authorization": "Bot " + token } : {}),
           ...(body === undefined ? {} : { "Content-Type": "application/json" })
         },
         ...(body === undefined ? {} : { body }),
