@@ -136,6 +136,9 @@ export default {async fetch(request,env){
     return json({ok:true,session:token,expiresIn:SESSION_TTL});
   }
   if(request.method==="POST"&&url.pathname==="/auth/logout")return json({ok:true});
+  // Browser WebSocket handshakes cannot attach the Authorization header.
+  // The signed, short-lived Gateway ticket is the authorization for this route.
+  if(url.pathname==="/gateway")return gateway(request,env,url);
   const auth=await session(request,env);if(!auth)return json({error:"Your session expired. Sign in again."},401);
   if(request.method==="GET"&&url.pathname==="/bots"){
     const config=appConfig(env);if(!config)return json({error:"APP_CONFIG is missing or invalid."},503);
@@ -147,7 +150,6 @@ export default {async fetch(request,env){
     const ticket=await signed({kind:"gateway",bot:id,exp:Math.floor(Date.now()/1000)+60},env.SESSION_SECRET);
     return json({ticket});
   }
-  if(url.pathname==="/gateway")return gateway(request,env,url);
   if(url.pathname.startsWith("/discord/")){
     if(!allowedRoute(request.method,url.pathname.slice("/discord".length)))return json({error:"This Discord API route is not enabled."},404);
     const bot=await botFor(env,request.headers.get("X-Bot-ID")||"");if(!bot)return json({error:"Bot is not listed in APP_CONFIG."},404);
